@@ -52,16 +52,12 @@ LIGAS = {
     "Brasileirao (Brasil)": ("csv_am", "BRA", 71),
     "Liga MX (México)": ("csv_am", "MEX", 262),
     "MLS (Estados Unidos)": ("csv_am", "USA", 253),
-    "Champions League": ("apif", "2", 2),
-    "Copa Libertadores": ("apif", "13", 13),
-    "Europa League": ("apif", "3", 3),
-    "Conference League": ("apif", "848", 848),
-    "Copa Sudamericana": ("apif", "11", 11),
-    "Liga Colombia": ("apif", "239", 239),
-    "Liga Chile": ("apif", "265", 265),
-    "Liga Ecuador": ("apif", "242", 242),
-    "Liga Uruguay": ("apif", "268", 268),
-    "Liga Perú": ("apif", "281", 281),
+    "Champions League": ("fdorg", "CL", 2),
+    "Copa Libertadores": ("fdorg", "CLI", 13),
+    "Brasileirao Serie A (football-data.org)": ("fdorg", "BSA", 71),
+    "Eredivisie (football-data.org)": ("fdorg", "DED", 88),
+    "Primeira Liga (football-data.org)": ("fdorg", "PPL", 94),
+    "Championship (football-data.org)": ("fdorg", "ELC", 40),
 }
 
 def limpiar(df):
@@ -92,6 +88,8 @@ def cargar_csv_am(codigo):
 
 def _pasar_partidos(partidos, local_k, visita_k, gl_k, gv_k):
     filas = []
+    if not partidos:
+        raise ValueError("La fuente no devolvio partidos para esta liga.")
     for p in partidos:
         gl, gv = gl_k(p), gv_k(p)
         if gl is None or gv is None:
