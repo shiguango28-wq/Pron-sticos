@@ -52,8 +52,8 @@ LIGAS = {
     "Brasileirao (Brasil)": ("csv_am", "BRA", 71),
     "Liga MX (México)": ("csv_am", "MEX", 262),
     "MLS (Estados Unidos)": ("csv_am", "USA", 253),
-    "Champions League": ("fdorg", "CL", 2),
-    "Copa Libertadores": ("fdorg", "CLI", 13),
+    "Champions League": ("apif", "2", 2),
+    "Copa Libertadores": ("apif", "13", 13),
     "Europa League": ("apif", "3", 3),
     "Conference League": ("apif", "848", 848),
     "Copa Sudamericana": ("apif", "11", 11),
@@ -121,6 +121,30 @@ def cargar_fdorg(codigo):
         lambda p: p["m"]["homeTeam"]["name"], lambda p: p["m"]["awayTeam"]["name"],
         lambda p: p["m"]["score"]["fullTime"]["home"], lambda p: p["m"]["score"]["fullTime"]["away"])
 
+def _valor_stat(lista, tipo):
+    for s in lista:
+        if s.get("type") == tipo:
+            v = s.get("value")
+            return float(v) if isinstance(v, (int, float)) else np.nan
+    return np.nan
+
+@st.cache_data(ttl=21600)
+def _stats_fixture(fixture_id, clave):
+    # 1 peticion por partido; se guarda en cache 6 horas
+    r = requests.get(
+        "https://v3.football.api-sports.io/fixtures/statistics",
+        headers={"x-apisports-key": clave},
+        params={"fixture": fixture_id}, timeout=20)
+    resp = r.json().get("response", [])
+    if len(resp) < 2:
+        return (np.nan, np.nan, np.nan, np.nan)
+    est = [e["statistics"] for e in resp]
+    hc = _valor_stat(est[0], "Corner Kicks")
+    ac = _valor_stat(est[1], "Corner Kicks")
+    ht = _valor_stat(est[0], "Yellow Cards") + np.nan_to_num(_valor_stat(est[0], "Red Cards"))
+    at = _valor_stat(est[1], "Yellow Cards") + np.nan_to_num(_valor_stat(est[1], "Red Cards"))
+    return (hc, ac, ht, at)
+
 @st.cache_data(ttl=21600)
 def cargar_apif(liga_id):
     clave = st.secrets.get("API_FOOTBALL_KEY", "")
@@ -132,10 +156,26 @@ def cargar_apif(liga_id):
         params={"league": liga_id, "season": TEMPORADA_API, "status": "FT"}, timeout=20)
     r.raise_for_status()
     partidos = [{"fecha": f["fixture"]["date"], "m": f} for f in r.json().get("response", [])]
-    return _pasar_partidos(
+    df = _pasar_partidos(
         partidos,
         lambda p: p["m"]["teams"]["home"]["name"], lambda p: p["m"]["teams"]["away"]["name"],
         lambda p: p["m"]["goals"]["home"], lambda p: p["m"]["goals"]["away"])
+    # Corners y tarjetas: solo de los ultimos 20 partidos para cuidar las 100 peticiones diarias
+    ids = {(p["m"]["teams"]["home"]["name"], p["m"]["teams"]["away"]["name"], p["fecha"]): p["m"]["fixture"]["id"] for p in partidos}
+    ultimos = df.tail(20).index
+    for i in ultimos:
+        f = df.loc[i]
+        fid = None
+        for (h, a, fecha), v in ids.items():
+            if h == f["HomeTeam"] and a == f["AwayTeam"]:
+                fid = v
+        if fid is None:
+            continue
+        try:
+            df.loc[i, ["HC", "AC", "HT", "AT"]] = _stats_fixture(fid, clave)
+        except Exception:
+            pass
+    return df
 
 def cargar_liga(fuente, codigo, liga_id):
     if fuente == "csv_eu":
